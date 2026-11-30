@@ -7,7 +7,7 @@ import { ADMIN_UIDS } from './roles.js';
 import { esc, icon, toast, openSheet, closeAllSheets, confirmDialog, promptDialog, beep, unlockAudio, download } from './ui.js';
 import { barbell } from './charts.js';
 
-const VERSION = '1.16.1';
+const VERSION = '1.17.0';
 
 /* =========================================================
    State
@@ -43,11 +43,12 @@ const uLabel = () => t('u_' + unit());
 const toDisp = (kg) => (unit() === 'lb' ? kg * LB : kg);
 const fromDisp = (v, u = unit()) => (u === 'lb' ? v / LB : v);
 const r1 = (n) => Math.round(n * 10) / 10;
+const r3 = (n) => Math.round(n * 1000) / 1000;
 const fmtNum = (n) => (n == null || isNaN(n) ? '–' : r1(n).toLocaleString('en-US', { maximumFractionDigits: 1 }));
 const fmtW = (kg, withUnit = true) => (kg == null || isNaN(kg) ? '–' : fmtNum(toDisp(kg)) + (withUnit ? ' ' + uLabel() : ''));
 // "Total lifted" is always shown in full (e.g. 1,275 kg), never shortened
 const fmtTotal = (kg) => fmtW(kg);
-const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))); return isNaN(n) ? null : n; };
+const num = (v) => { const n = parseFloat(String(v ?? '').replace(/[,٫]/, '.').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))); return isNaN(n) ? null : n; };
 
 const pad2 = (n) => String(n).padStart(2, '0');
 const dateKey = (d = new Date()) => { d = new Date(d); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
@@ -93,8 +94,8 @@ const secById = (id) => userSections().find((x) => x.id === id);
 const typeTag = (e) => { const tt = t('ty_' + (e.type || 'weight') + '_short'); return tt === t('eq_' + e.equip) ? '' : ` · ${tt}`; };
 const muscleName = (e) => {
   const sc = e.cat && secById(e.cat);
-  if (sc) { const pt = (sc.parts || []).find((p) => p.id === e.part); return pt ? `${sc.name} · ${pt.name}` : sc.name; }
-  return t('m_' + e.muscle);
+  if (sc) { const pt = (sc.parts || []).find((p) => p.id === e.part); return esc(pt ? `${sc.name} · ${pt.name}` : sc.name); }
+  return esc(t('m_' + e.muscle));
 };
 // the grey line under an exercise name: where it belongs, the equipment and how it is counted, each said once
 const exMeta = (e) => [...new Set([muscleName(e), e.section ? '' : t('eq_' + e.equip), typeTag(e).replace(' · ', ''), !e.builtin && !e.section ? t('custom') : ''].filter(Boolean))].join(' · ');
@@ -159,9 +160,10 @@ const targetText = (it) => {
   const type = exType(it.exId), reps = esc(it.reps || '');
   if (isSection(type)) return reps || esc(fixedSummary(it.exId));
   if (type === 'cardio') return reps ? `${reps} ${t('min_short')}` : '';
-  if (type === 'time') return `${it.sets}×${reps}${t('sec_short')}`;
-  if (type === 'carry') return `${it.sets}×${reps}${t('m_short')}`;
-  return `${it.sets}×${reps}`;
+  const sets = esc(it.sets);
+  if (type === 'time') return `${sets}×${reps}${t('sec_short')}`;
+  if (type === 'carry') return `${sets}×${reps}${t('m_short')}`;
+  return `${sets}×${reps}`;
 };
 const itemDefaults = (exId) => {
   const type = exType(exId);
@@ -249,7 +251,24 @@ const saveErr = (err) => { console.error(err); toast(t('err_save'), 'error'); };
 const persist = (col, obj) => { store.put(col, obj).catch(saveErr); };
 const unpersist = (col, id) => { store.remove(col, id).catch(saveErr); };
 let profileTimer;
-const saveProfile = () => { clearTimeout(profileTimer); profileTimer = setTimeout(() => store.setProfile(S.profile).catch(saveErr), 300); syncShared(); };
+const PROFILE_DEFAULTS = { weeklyGoal: 4, rest: 90, units: 'kg', weekStart: 0 };
+const saveProfile = () => { clearTimeout(profileTimer); profileTimer = setTimeout(() => { profileTimer = null; store.setProfile(S.profile).catch(saveErr); }, 300); syncShared(); };
+// another tab may have saved a newer profile; take it when this tab comes back, so this tab's next save cannot overwrite it
+async function refreshProfile() {
+  const busy = () => !S.loaded || profileTimer || document.querySelector('.sheet'); // a re-render would close an open window
+  if (busy()) return;
+  try {
+    const p = await store.loadProfile();
+    if (busy()) return;
+    const next = { ...PROFILE_DEFAULTS, ...p };
+    // the database does not keep key order, and lastSeen changes on every start
+    const sig = (o) => JSON.stringify({ ...o, lastSeen: 0 }, (_, v) => (isObj(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
+    if (sig(next) === sig(S.profile)) return;
+    S.profile = next; applyAppearance(); render();
+  } catch (e) { console.warn('profile', e); }
+}
+window.addEventListener('focus', refreshProfile);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshProfile(); });
 
 /* ---------- Shared templates: a template you save on purpose is visible to everyone, who can copy it ---------- */
 const myShareId = (x) => `${S.user.uid}_${x}`;
@@ -258,7 +277,7 @@ const shareRows = (rows) => (rows || []).slice(0, 10).map((r) => ({
   fields: (r.fields || []).slice(0, 6).map((f) => ({ k: f.k === 'w' || isCat(f.k) ? f.k : '', label: f.label || '', ...(f.unit ? { unit: f.unit } : {}), ...(f.fixed != null ? { fixed: f.fixed } : {}) })),
 }));
 function wantedShares() {
-  const owner = S.profile.username || S.profile.name || '';
+  const owner = S.profile.username || ''; // only a username you own (firestore.rules checks it), never the free-text name
   const tpl = userMethods().map((m) => ({ id: myShareId('t_' + m.id), kind: 'tpl', name: String(m.name || '').slice(0, 40), rows: shareRows(m.rows || [{ title: '', fields: m.fields || [] }]) }));
   return tpl.map((d) => ({ ...d, ownerName: String(owner).slice(0, 40) }));
 }
@@ -541,8 +560,15 @@ function render() {
     <h1 class="top-title">${esc(v.title || '')}</h1>
     <div class="top-actions">${v.actions || ''}<button class="icon-btn more-btn" data-act="more" aria-label="${t('more')}">${icon('menu')}</button></div>`;
   const view = document.getElementById('view');
+  const was = view.contains(document.activeElement) ? document.activeElement : null;
+  const again = was && ['act', 'set', 'pe', 'k', 'v', 'd', 'i', 'j'].filter((k) => was.dataset[k] != null).map((k) => `[data-${k}="${CSS.escape(was.dataset[k])}"]`).join('');
   view.innerHTML = v.html || '';
-  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === navGroup(r.name)));
+  if (again) view.querySelector(again)?.focus({ preventScroll: true });
+  document.querySelectorAll('[data-nav]').forEach((a) => {
+    const on = a.dataset.nav === navGroup(r.name);
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
   document.querySelector('.tabbar')?.classList.toggle('training', !!S.active);
   setWake(trainingScreen() || R.end > Date.now());
   if (R.end) runRest();
@@ -672,15 +698,15 @@ VIEWS.home = () => {
       if (d) nextDay = { d, i };
     }
     if (todayDay) {
-      todayHtml = card(`<div class="card-head"><h3>${t('today')}: ${esc(todayDay.name)}</h3><a class="muted small" href="#/plan/${plan.id}">${esc(plan.name)}</a></div>
+      todayHtml = card(`<div class="card-head"><h3>${t('today')}: ${esc(todayDay.name)}</h3><a class="muted small" href="#/plan/${esc(plan.id)}">${esc(plan.name)}</a></div>
         ${trainedToday ? `<p class="ok-line">${icon('check')} ${t('done_today')}</p>` : ''}
         <ol class="today-list">${todayDay.items.map((it) => `<li><span>${esc(exName(it.exId))}</span><small>${ltr(targetText(it))}</small></li>`).join('') || `<li class="muted">${t('day_empty')}</li>`}</ol>
         <div class="row-actions start">
-          <button class="btn btn-primary" data-act="start-day" data-plan="${plan.id}" data-day="${todayDay.id}">${icon('play')}${t('start_workout')}</button>
+          <button class="btn btn-primary" data-act="start-day" data-plan="${esc(plan.id)}" data-day="${esc(todayDay.id)}">${icon('play')}${t('start_workout')}</button>
           <button class="btn btn-ghost" data-act="start-other">${t('other_day')}</button>
         </div>`, 'today');
     } else {
-      todayHtml = card(`<div class="card-head"><h3>${t('rest_day')}</h3><a class="muted small" href="#/plan/${plan.id}">${esc(plan.name)}</a></div>
+      todayHtml = card(`<div class="card-head"><h3>${t('rest_day')}</h3><a class="muted small" href="#/plan/${esc(plan.id)}">${esc(plan.name)}</a></div>
         <p class="muted">${nextDay ? t('next_session', { name: esc(nextDay.d.name), day: dayName(nextDay.d.weekday, 'long') }) : t('no_weekdays')}</p>
         <div class="row-actions start">
           <button class="btn btn-primary" data-act="start-other">${icon('play')}${t('train_anyway')}</button>
@@ -705,11 +731,11 @@ VIEWS.home = () => {
   };
 };
 
-const prValue = (p) => (p.kind === 'reps' ? `${p.value} ${t('reps_short')}` : fmtW(p.value));
+const prValue = (p) => (p.kind === 'reps' ? `${esc(p.value)} ${t('reps_short')}` : fmtW(p.value));
 
 function workoutRow(w) {
   const names = (w.exercises || []).map((e) => exName(e.exId));
-  return `<a class="wrow" href="#/workout/${w.id}">
+  return `<a class="wrow" href="#/workout/${esc(w.id)}">
     <span class="wrow-date"><b>${new Date(w.start).getDate()}</b><small>${fmtDate(w.start, { month: 'short' })}</small></span>
     <span class="wrow-main"><b>${esc(w.title || t('workout'))}${prsOf(w).length ? ` <span class="badge-pr">${icon('trophy')}${prsOf(w).length}</span>` : ''}</b>
       <small>${esc(names.slice(0, 4).join(SEP()))}${names.length > 4 ? ' +' + (names.length - 4) : ''}</small></span>
@@ -721,7 +747,7 @@ function workoutRow(w) {
 VIEWS.plans = () => {
   const list = [...S.plans].sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0) || (b.createdAt || 0) - (a.createdAt || 0));
   const html = list.length ? `<div class="plan-list">${list.map((p) => `
-    <a class="plan-card ${p.active ? 'is-active' : ''}" href="#/plan/${p.id}">
+    <a class="plan-card ${p.active ? 'is-active' : ''}" href="#/plan/${esc(p.id)}">
       <div class="plan-card-head"><h3>${esc(p.name)}</h3>${p.active ? `<span class="badge">${t('active')}</span>` : ''}</div>
       <p class="muted small">${t('n_days', { n: p.days.length })} · ${t('n_exercises', { n: p.days.reduce((a, d) => a + d.items.length, 0) })}</p>
       <div class="day-chips">${p.days.map((d) => `<span class="daychip">${d.weekday != null ? `<i>${dayName(d.weekday, 'short')}</i>` : ''}${esc(d.name)}</span>`).join('')}</div>
@@ -764,14 +790,14 @@ VIEWS.plan = (r) => {
           <span class="item-na">–</span>`
             : `<input class="input input-num" inputmode="numeric" value="${esc(it.sets)}" data-pe="it-sets" data-d="${di}" data-i="${ii}" aria-label="${t('sets')}"/>
           <input class="input input-num" value="${esc(it.reps)}" placeholder="${exType(it.exId) === 'time' ? t('sec') : exType(it.exId) === 'carry' ? t('m_short') : ''}" data-pe="it-reps" data-d="${di}" data-i="${ii}" aria-label="${t('reps')}"/>
-          <input class="input input-num" inputmode="numeric" value="${esc(it.rest ?? '')}" placeholder="${S.profile.rest || 90}" data-pe="it-rest" data-d="${di}" data-i="${ii}" aria-label="${t('rest_s')}"/>`}
+          <input class="input input-num" inputmode="numeric" value="${esc(it.rest ?? '')}" placeholder="${esc(S.profile.rest || 90)}" data-pe="it-rest" data-d="${di}" data-i="${ii}" aria-label="${t('rest_s')}"/>`}
           <button class="icon-btn sm" data-act="item-menu" data-d="${di}" data-i="${ii}" aria-label="${t('more')}">${icon('more')}</button>
         </div>`).join('')}
       </div>
       <div class="row-actions start">
         <button class="btn btn-ghost btn-sm" data-act="item-add" data-d="${di}">${icon('plus')}${t('add_exercise')}</button>
         <button class="btn btn-ghost btn-sm" data-act="section-add" data-d="${di}">${icon('plus')}${t('add_section')}</button>
-        ${d.items.length ? `<button class="btn btn-primary btn-sm" data-act="start-day" data-plan="${p.id}" data-day="${d.id}">${icon('play')}${t('start')}</button>` : ''}
+        ${d.items.length ? `<button class="btn btn-primary btn-sm" data-act="start-day" data-plan="${esc(p.id)}" data-day="${esc(d.id)}">${icon('play')}${t('start')}</button>` : ''}
       </div>
     </section>`).join('');
 
@@ -805,20 +831,21 @@ function prevText(type, s, aUnit, exId, j) {
   if (type === 'check') return '✓';
   if (type === 'custom') {
     const parts = rowDef(exId, s.row ?? j ?? 0).fields.filter((b) => s[b.k] != null && s[b.k] !== '').map((b) => boxText(b, s[b.k], aUnit));
-    return parts.join(' · ') || '✓';
+    return esc(parts.join(' · ')) || '✓';
   }
+  const r = esc(s.r || 0); // stored values (also another member's, in the control page) are text, never HTML
   const w = isLoad(type) ? (aUnit === 'lb' ? s.w * LB : s.w) : s.w;
-  if (type === 'time') return `${s.r || 0}${t('sec_short')}`;
-  if (type === 'carry') return ltr(`${fmtNum(w || 0)} × ${s.r || 0}${t('m_short')}`);
+  if (type === 'time') return `${r}${t('sec_short')}`;
+  if (type === 'carry') return ltr(`${fmtNum(w || 0)} × ${r}${t('m_short')}`);
   if (type === 'cardio') {
     const c = cardioDef(exId);
-    const parts = [`${s.r || 0} ${t('min_short')}`];
+    const parts = [`${r} ${t('min_short')}`];
     if (c.dist && s.w) parts.push(`${fmtNum(s.w)} ${distLabel(c.dist)}`);
-    if (c.extra && s.x != null && s.x !== '') parts.push(extraText(c.extra, s.x));
+    if (c.extra && s.x != null && s.x !== '') parts.push(esc(extraText(c.extra, s.x)));
     return parts.join(' · ');
   }
-  if (type === 'bodyweight') return ltr(`${s.w ? '+' + fmtNum(w) + ' × ' : ''}${s.r || 0}`);
-  return ltr(`${fmtNum(w || 0)} × ${s.r || 0}`);
+  if (type === 'bodyweight') return ltr(`${s.w ? '+' + fmtNum(w) + ' × ' : ''}${r}`);
+  return ltr(`${fmtNum(w || 0)} × ${r}`);
 }
 
 VIEWS.log = () => {
@@ -846,13 +873,13 @@ VIEWS.log = () => {
       return `${cap}<div class="setrow ${s.done ? 'done' : ''} cols-${cols.length} nopre" style="--n:${cols.length}" data-i="${i}" data-j="${j}">
         ${no}
         ${type === 'check' ? `<button type="button" class="check-label ${rowTitle(e.exId, j) ? '' : 'muted'}" data-act="row-title" data-i="${i}" data-j="${j}">${esc(rowTitle(e.exId, j) || t('tick_when_done'))}</button>` : ''}
-        ${cols.map((c) => `<input class="input set-in" inputmode="decimal" enterkeyhint="next" data-f="${c.f}" data-i="${i}" data-j="${j}" value="${esc(s[c.f] ?? '')}" placeholder="${esc(ph(c.f))}" aria-label="${esc(c.l)}"/>`).join('')}
+        ${cols.map((c) => `<input class="input set-in" inputmode="decimal" enterkeyhint="next" data-f="${esc(c.f)}" data-i="${i}" data-j="${j}" value="${esc(s[c.f] ?? '')}" placeholder="${esc(ph(c.f))}" aria-label="${esc(c.l)}"/>`).join('')}
         <button class="check" data-act="set-done" data-i="${i}" data-j="${j}" aria-pressed="${s.done ? 'true' : 'false'}" aria-label="${t('done')}">${icon('check')}</button>
       </div>`;
     }).join('');
     const ex = getEx(e.exId);
     const unitSfx = type === 'cardio' ? t('min_short') : type === 'time' ? t('sec_short') : type === 'carry' ? t('m_short') : '';
-    const restInfo = noRest ? '' : ` · ${icon('timer')}${e.rest || S.profile.rest || 90}${t('sec_short')}`;
+    const restInfo = noRest ? '' : ` · ${icon('timer')}${esc(e.rest || S.profile.rest || 90)}${t('sec_short')}`;
     return `<section class="exblock" data-i="${i}">
       <div class="exhead">
         <button class="exname" data-act="ex-menu" data-i="${i}"><b>${esc(exName(ex))}</b><small>${muscleName(ex)}${e.target ? ` · ${t('target')} ${esc(e.target)}${unitSfx}` : ''}${restInfo}</small></button>
@@ -864,7 +891,7 @@ VIEWS.log = () => {
       <div class="exfoot">
         <button class="btn btn-ghost btn-sm" data-act="set-add" data-i="${i}">${icon('plus')}${section ? t('add_row') : cardio ? t('add_interval') : t('add_set')}</button>
         ${e.sets.length > 1 ? `<button class="btn btn-ghost btn-sm" data-act="set-remove" data-i="${i}">${icon('minus')}${section ? t('remove_row') : cardio ? t('remove_interval') : t('remove_set')}</button>` : ''}
-        <input class="input note-in" data-note="${i}" value="${esc(e.note || '')}" placeholder="${t('note_ph')}"/>
+        <input class="input note-in" data-note="${i}" value="${esc(e.note || '')}" placeholder="${t('note_ph')}" aria-label="${t('note_ph')}"/>
       </div>
     </section>`;
   }).join('');
@@ -876,7 +903,7 @@ VIEWS.log = () => {
     actions: `<button class="btn btn-primary btn-sm" data-act="finish">${t('finish')}</button>`,
     html: `<div class="page log">
       <section class="log-head">
-        <input class="input input-title" data-title value="${esc(A.title || '')}" placeholder="${t('workout_name')}"/>
+        <input class="input input-title" data-title value="${esc(A.title || '')}" placeholder="${t('workout_name')}" aria-label="${t('workout_name')}"/>
         <div class="log-meta">
           <span class="clock">${icon('timer')}<b id="elapsed">${fmtDur((Date.now() - A.start) / 1000)}</b></span>
           <span class="muted">${doneSets}/${totalSets} ${t('sets')}</span>
@@ -916,15 +943,15 @@ function logChooser() {
         <h2>${t('ready')}</h2>
         <p class="muted">${t('ready_sub')}</p>
       </section>
-      ${plan ? card(`<div class="card-head"><h3>${esc(plan.name)}</h3><a class="muted small" href="#/plan/${plan.id}">${t('edit')}</a></div>
+      ${plan ? card(`<div class="card-head"><h3>${esc(plan.name)}</h3><a class="muted small" href="#/plan/${esc(plan.id)}">${t('edit')}</a></div>
         <div class="day-pick">${plan.days.map((d) => `
-          <button class="day-btn ${d.weekday === todayWd ? 'is-today' : ''}" data-act="start-day" data-plan="${plan.id}" data-day="${d.id}">
+          <button class="day-btn ${d.weekday === todayWd ? 'is-today' : ''}" data-act="start-day" data-plan="${esc(plan.id)}" data-day="${esc(d.id)}">
             <b>${esc(d.name)}</b><small>${d.weekday != null ? dayName(d.weekday, 'long') : t('any_day')} · ${t('n_exercises', { n: d.items.length })}</small>
             ${d.weekday === todayWd ? `<span class="badge">${t('today')}</span>` : ''}
           </button>`).join('') || `<p class="muted">${t('day_empty')}</p>`}</div>`) : card(`<p class="muted">${t('no_plan_yet')}</p><button class="btn btn-ghost btn-sm" data-act="templates">${t('pick_template')}</button>`)}
       <div class="grid-2">
         <button class="big-choice" data-act="start-empty">${icon('plus')}<b>${t('empty_workout')}</b><small>${t('empty_workout_sub')}</small></button>
-        ${last ? `<button class="big-choice" data-act="repeat" data-id="${last.id}">${icon('repeat')}<b>${t('repeat_last')}</b><small>${esc(last.title || t('workout'))} · ${fmtDate(last.start)}</small></button>` : ''}
+        ${last ? `<button class="big-choice" data-act="repeat" data-id="${esc(last.id)}">${icon('repeat')}<b>${t('repeat_last')}</b><small>${esc(last.title || t('workout'))} · ${fmtDate(last.start)}</small></button>` : ''}
       </div>
     </div>`,
   };
@@ -962,7 +989,7 @@ function editWorkout(id) {
   if (!w) return;
   const go2 = () => {
     const u = unit();
-    const conv = (v, type) => (v == null ? '' : isLoad(type) ? String(r1(u === 'lb' ? v * LB : v)) : String(v));
+    const conv = (v, type) => (v == null ? '' : isLoad(type) ? String(r3(u === 'lb' ? v * LB : v)) : String(v));
     S.active = {
       id: w.id, editingId: w.id, start: w.start, end: w.end, unit: u, title: w.title || '', planId: w.planId || null, dayId: w.dayId || null, notes: w.notes || '',
       exercises: w.exercises.map((e) => ({ exId: e.exId, target: e.target || '', rest: e.rest || null, note: e.note || '', sets: isSection(exType(e.exId))
@@ -971,7 +998,7 @@ function editWorkout(id) {
           const o = blankSet(e.exId, r);
           const s = e.sets.find((x, k) => (x.row ?? k) === r);
           if (!s) return o;
-          rowDef(e.exId, r).fields.forEach((b) => (o[b.k] = s[b.k] == null ? '' : b.k === 'w' ? String(r1(u === 'lb' ? s[b.k] * LB : s[b.k])) : String(s[b.k])));
+          rowDef(e.exId, r).fields.forEach((b) => (o[b.k] = s[b.k] == null ? '' : b.k === 'w' ? String(r3(u === 'lb' ? s[b.k] * LB : s[b.k])) : String(s[b.k])));
           o.done = true;
           return o;
         })
@@ -987,6 +1014,7 @@ async function finishWorkout() {
   const A = S.active;
   if (!A) return;
   // Keep sets that are checked or fully filled in
+  const skipped = A.exercises.reduce((n, e) => n + (exType(e.exId) === 'weight' ? e.sets.filter((s) => num(s.w) != null && num(s.r) == null).length : 0), 0);
   const exercises = A.exercises.map((e) => {
     const type = exType(e.exId);
     if (isSection(type)) {
@@ -1057,16 +1085,20 @@ async function finishWorkout() {
         <div class="stat"><b>${fmtTotal(w.total)}</b><span>${t('total_lifted')}</span></div>
         <div class="stat"><b>${sets}</b><span>${t('sets')}</span></div>
       </div>
+      ${skipped ? `<p class="form-err" role="alert">${t('skipped_sets', { n: skipped })}</p>` : ''}
       ${w.prs.length ? `<ul class="pr-list">${w.prs.map((p) => `<li><span>${icon('trophy')}<span>${esc(exName(p.exId))}<small>${t('pr_' + p.kind)}</small></span></span><b>${prValue(p)}</b></li>`).join('')}</ul>` : ''}
       <div class="row-actions">
         <button class="btn btn-ghost" data-sheet-close>${t('keep_going')}</button>
         <button class="btn btn-primary" data-save autofocus>${icon('check')}${t('save_workout')}</button>
       </div>
     </div>`, {
-    onMount: (s, close) => s.querySelector('[data-save]').addEventListener('click', () => {
+    onMount: (s, close) => s.querySelector('[data-save]').addEventListener('click', async () => {
+      const saving = store.put('workouts', w);
+      // on this device the save is final, so wait for it and keep the workout open if it failed;
+      // the cloud confirms only when online, so it is not awaited there (offline keeps working)
+      if (store.mode === 'local') { try { await saving; } catch (e) { saveErr(e); return; } } else saving.catch(saveErr);
       const i = S.workouts.findIndex((x) => x.id === w.id);
       if (i >= 0) S.workouts[i] = w; else S.workouts.push(w);
-      persist('workouts', w);
       S.active = null; saveActive(true); stopRest();
       close();
       toast(A.editingId ? t('workout_updated') : t('workout_saved'), w.prs.length ? 'pr' : 'success');
@@ -1092,7 +1124,7 @@ VIEWS.history = () => {
     const k = dateKey(new Date(y, mo, d));
     const ws = byDate[k] || [];
     cells += ws.length
-      ? `<button class="cal-cell has ${k === todayK ? 'today' : ''}" data-act="cal-day" data-date="${k}" style="--c:var(--plate-${['red', 'blue', 'yellow', 'green'][d % 4]})"><span>${d}</span>${ws.length > 1 ? `<small>${ws.length}</small>` : ''}</button>`
+      ? `<button class="cal-cell has ${k === todayK ? 'today' : ''}" data-act="cal-day" data-date="${k}" aria-label="${fmtDate(keyToDate(k))} · ${ws.length} ${t('workouts')}" style="--c:var(--plate-${['red', 'blue', 'yellow', 'green'][d % 4]})"><span>${d}</span>${ws.length > 1 ? `<small>${ws.length}</small>` : ''}</button>`
       : `<span class="cal-cell ${k === todayK ? 'today' : ''}"><span>${d}</span></span>`;
   }
   const head = Array.from({ length: 7 }, (_, i) => `<span class="cal-h">${dayName((weekStartDay() + i) % 7, 'narrow')}</span>`).join('');
@@ -1150,10 +1182,10 @@ VIEWS.workout = (r) => {
         </div>
         ${w.notes ? `<p class="note">${icon('note')}${esc(w.notes)}</p>` : ''}
         <div class="row-actions start wrap">
-          <button class="btn btn-ghost btn-sm" data-act="w-edit" data-id="${w.id}">${icon('edit')}${t('edit')}</button>
-          <button class="btn btn-ghost btn-sm" data-act="repeat" data-id="${w.id}">${icon('repeat')}${t('repeat')}</button>
-          <button class="btn btn-ghost btn-sm" data-act="w-to-plan" data-id="${w.id}">${icon('plans')}${t('save_as_day')}</button>
-          <button class="btn btn-ghost btn-sm danger" data-act="w-del" data-id="${w.id}">${icon('trash')}${t('delete')}</button>
+          <button class="btn btn-ghost btn-sm" data-act="w-edit" data-id="${esc(w.id)}">${icon('edit')}${t('edit')}</button>
+          <button class="btn btn-ghost btn-sm" data-act="repeat" data-id="${esc(w.id)}">${icon('repeat')}${t('repeat')}</button>
+          <button class="btn btn-ghost btn-sm" data-act="w-to-plan" data-id="${esc(w.id)}">${icon('plans')}${t('save_as_day')}</button>
+          <button class="btn btn-ghost btn-sm danger" data-act="w-del" data-id="${esc(w.id)}">${icon('trash')}${t('delete')}</button>
         </div>
       </section>
       ${exHtml}
@@ -1188,7 +1220,7 @@ function sectionChips(filter, sub, attrs, withCustom) {
   const ps = partsOf(filter);
   const own = filter.startsWith('cat:') ? secById(filter.slice(4)) : null;
   const parts = ps.length || own
-    ? `<div class="chips-wrap chips-sub">${ps.length ? [['', t('all')], ...ps].map(([m, l]) => `<button class="chip ${sub === m ? 'chip-solid' : ''}" ${attrs.part}="${m}">${esc(l)}</button>`).join('') : ''}${own ? `<button type="button" class="chip chip-edit" ${attrs.edit}="${own.id}">${icon('edit')}${t('cat_edit')}</button>` : ''}</div>` : '';
+    ? `<div class="chips-wrap chips-sub">${ps.length ? [['', t('all')], ...ps].map(([m, l]) => `<button class="chip ${sub === m ? 'chip-solid' : ''}" ${attrs.part}="${m}">${esc(l)}</button>`).join('') : ''}${own ? `<button type="button" class="chip chip-edit" ${attrs.edit}="${esc(own.id)}">${icon('edit')}${t('cat_edit')}</button>` : ''}</div>` : '';
   return `<div class="chips-wrap chips-main">${top}</div>${parts}`;
 }
 
@@ -1202,11 +1234,11 @@ VIEWS.exercises = () => {
     title: t('nav_exercises'),
     actions: `<button class="icon-btn" data-act="ex-new" aria-label="${t('new_exercise')}">${icon('plus')}</button>`,
     html: `<div class="page">
-      <div class="search">${icon('search')}<input class="input" data-ex-search value="${esc(S.ui.exSearch)}" placeholder="${t('search_ex')}" type="search"/></div>
+      <div class="search">${icon('search')}<input class="input" data-ex-search value="${esc(S.ui.exSearch)}" placeholder="${t('search_ex')}" aria-label="${t('search_ex')}" type="search"/></div>
       ${sectionChips(f, sub, { group: 'data-act="ex-filter" data-m', part: 'data-act="ex-sub" data-m', add: 'data-act="cat-add"', edit: 'data-act="cat-edit" data-id' }, true)}
       <div class="ex-list">${groupedRows(list, f, sub, (e) => `
         <button class="ex-item" data-act="ex-open" data-id="${esc(e.id)}">
-          <span class="ex-dot" style="background:var(--m-${e.muscle})"></span>
+          <span class="ex-dot" style="background:var(--m-${esc(e.muscle)})"></span>
           <span><b>${esc(exName(e))}</b><small>${exMeta(e)}</small></span>
           ${counts[e.id] ? `<span class="count">${counts[e.id]}</span>` : ''}
         </button>`) || `<p class="muted center">${t('no_results')}</p>`}</div>
@@ -1408,7 +1440,7 @@ async function loadMember(uid) {
           <button class="btn btn-primary">${icon('star')}${t('give_stars')}</button>
           <p class="muted small">${t('stars_minus_hint')}</p>
         </form>` : `<p class="muted small">${t('no_self_stars')}</p>`}
-        ${rewards.length ? `<ul class="reward-list">${rewards.slice(0, 20).map((r) => `<li><b class="${r.stars < 0 ? 'neg' : 'pos'}" dir="ltr">${r.stars > 0 ? '+' : ''}${r.stars}</b><span>${esc(r.note || '')}<small class="muted">${fmtDate(r.at, { day: 'numeric', month: 'short' })}${r.byName ? ` · ${esc(r.byName)}` : ''}</small></span>${can('stars') ? `<button class="icon-btn sm danger" data-act="star-del" data-uid="${esc(uid)}" data-id="${esc(r.id)}" aria-label="${t('delete')}">${icon('trash')}</button>` : ''}</li>`).join('')}</ul>` : ''}
+        ${rewards.length ? `<ul class="reward-list">${rewards.slice(0, 20).map((r) => `<li><b class="${r.stars < 0 ? 'neg' : 'pos'}" dir="ltr">${r.stars > 0 ? '+' : ''}${r.stars}</b><span>${esc(r.note || '')}<small class="muted">${fmtDate(r.at, { day: 'numeric', month: 'short' })}${r.byName ? ` · ${esc(r.byName)}` : ''}</small></span>${can('stars') && (r.by === S.user.uid || isSuper()) ? `<button class="icon-btn sm danger" data-act="star-del" data-uid="${esc(uid)}" data-id="${esc(r.id)}" aria-label="${t('delete')}">${icon('trash')}</button>` : ''}</li>`).join('')}</ul>` : ''}
       </section>` : ''}
       ${showWork ? `<section class="card">
         <div class="card-head"><h3>${t('recent_workouts')}</h3></div>
@@ -1428,7 +1460,7 @@ function permsView() {
   return {
     title: t('nav_control'),
     html: `<div class="page admin">${controlTabs('perms')}<p class="muted small">${t('perm_page_hint')}</p>
-      <div class="search">${icon('search')}<input class="input" data-perm-search placeholder="${t('perm_search')}" type="search"/></div>
+      <div class="search">${icon('search')}<input class="input" data-perm-search placeholder="${t('perm_search')}" aria-label="${t('perm_search')}" type="search"/></div>
       <div id="perm-list" class="wlist"><p class="muted center">${t('loading')}</p></div></div>`,
     after: (view) => {
       loadPerms();
@@ -1493,7 +1525,7 @@ function permSheet(id) {
 /* ---------- SETTINGS ---------- */
 VIEWS.settings = () => {
   const P = S.profile;
-  const seg = (key, opts, cur) => `<div class="seg">${opts.map(([v, l]) => `<button class="${String(cur) === String(v) ? 'on' : ''}" data-act="set-seg" data-k="${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
+  const seg = (key, opts, cur) => `<div class="seg">${opts.map(([v, l]) => `<button class="${String(cur) === String(v) ? 'on' : ''}" aria-pressed="${String(cur) === String(v)}" data-act="set-seg" data-k="${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
   return {
     title: t('nav_settings'),
     html: `<div class="page settings">
@@ -1531,7 +1563,7 @@ VIEWS.settings = () => {
         <div class="row-actions start wrap">
           <button class="btn btn-ghost btn-sm" data-act="export-json">${icon('download')}${t('export_json')}</button>
           <button class="btn btn-ghost btn-sm" data-act="export-csv">${icon('download')}${t('export_csv')}</button>
-          <label class="btn btn-ghost btn-sm">${icon('upload')}${t('import_json')}<input type="file" accept="application/json,.json" data-import hidden/></label>
+          <button class="btn btn-ghost btn-sm" data-act="import-pick">${icon('upload')}${t('import_json')}</button><input type="file" accept="application/json,.json" data-import hidden/>
         </div>
         <p class="muted small">${t('counts', { w: S.workouts.length, p: S.plans.length })}</p>
         <button class="btn btn-ghost btn-sm danger" data-act="wipe">${icon('trash')}${t('delete_all')}</button>
@@ -1554,14 +1586,14 @@ function exercisePicker(onPick, title = t('add_exercise')) {
     let list = allExercises().filter((e) => matchGroup(e, filter, sub) && (!ql || `${e.en} ${e.ar} ${e.name || ''}`.toLowerCase().includes(ql)));
     const rec = !ql && filter === 'all' ? recent.slice(0, 8).map(getEx) : [];
     // the picture button lets you see what the exercise is before choosing it
-    const row = (e) => `<div class="ex-row"><button class="ex-item" data-pick="${esc(e.id)}"><span class="ex-dot" style="background:var(--m-${e.muscle})"></span><span><b>${esc(exName(e))}</b><small>${exMeta(e)}</small></span>${icon('plus')}</button><button class="icon-btn sm ex-peek" data-preview="${esc(e.id)}" aria-label="${t('ex_details')}">${icon('image')}</button></div>`;
+    const row = (e) => `<div class="ex-row"><button class="ex-item" data-pick="${esc(e.id)}"><span class="ex-dot" style="background:var(--m-${esc(e.muscle)})"></span><span><b>${esc(exName(e))}</b><small>${exMeta(e)}</small></span>${icon('plus')}</button><button class="icon-btn sm ex-peek" data-preview="${esc(e.id)}" aria-label="${t('ex_details')}">${icon('image')}</button></div>`;
     list = list.sort((a, b) => exName(a).localeCompare(exName(b)));
     return `${rec.length ? `<p class="list-label">${t('recent')}</p>${rec.map(row).join('')}<p class="list-label">${t('all_exercises')}</p>` : ''}${groupedRows(list, filter, sub, row) || `<p class="muted center">${t('no_results')}</p>`}
       <button class="btn btn-dashed" data-new-ex>${icon('plus')}${t('new_exercise')}${ql ? `: “${esc(q)}”` : ''}</button>`;
   };
   openSheet(`<div class="sheet-body picker">
       <div class="sheet-title"><h3>${esc(title)}</h3><button class="icon-btn" data-sheet-close aria-label="${t('close')}">${icon('x')}</button></div>
-      <div class="search">${icon('search')}<input class="input" type="search" data-q placeholder="${t('search_ex')}" autofocus/></div>
+      <div class="search">${icon('search')}<input class="input" type="search" data-q placeholder="${t('search_ex')}" aria-label="${t('search_ex')}" autofocus/></div>
       <div data-chips>${sectionChips(filter, sub, PICKER_ATTRS, true)}</div>
       <div class="ex-list" data-list>${listHtml()}</div>
     </div>`, {
@@ -1617,7 +1649,8 @@ const normName = (n) => String(n || '').trim().toLowerCase();
 function mergeDupSections() {
   const keep = new Map(), swap = new Map();
   [...S.exercises].filter((x) => x.section && x.type === 'custom').sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)).forEach((x) => {
-    const key = normName(x.name) + '|' + JSON.stringify(x.rows || []);
+    // only true copies: same rows, same place (muscle, section, part) and same headings
+    const key = normName(x.name) + '|' + JSON.stringify([x.rows || [], x.muscle || '', x.cat || '', x.part || '', x.labels || null]);
     const k = keep.get(key);
     if (!k) { keep.set(key, x); return; }
     swap.set(x.id, k.id);
@@ -1666,7 +1699,7 @@ function sectionRowHtml(e, i, s, j, prev, A, st) {
   st.sig = fl.length ? sig : null;
   const no = `<span class="setno">${j + 1}</span>`;
   const ttl = `<button type="button" class="sec-title ${title ? '' : 'muted'}" data-act="row-title" data-i="${i}" data-j="${j}" aria-label="${t('rename_row')}">${esc(title)}</button>`;
-  const boxes = fl.map((b) => b.fixed != null ? `<span class="fixed-val" aria-label="${esc(boxLabel(b))}">${fmtNum(b.fixed)}</span>` : `<input class="input set-in" inputmode="decimal" enterkeyhint="next" data-f="${b.k}" data-i="${i}" data-j="${j}" value="${esc(s[b.k] ?? '')}" placeholder="${esc(ph(b.k))}" aria-label="${esc(boxLabel(b))}"/>`).join('');
+  const boxes = fl.map((b) => b.fixed != null ? `<span class="fixed-val" aria-label="${esc(boxLabel(b))}">${fmtNum(b.fixed)}</span>` : `<input class="input set-in" inputmode="decimal" enterkeyhint="next" data-f="${esc(b.k)}" data-i="${i}" data-j="${j}" value="${esc(s[b.k] ?? '')}" placeholder="${esc(ph(b.k))}" aria-label="${esc(boxLabel(b))}"/>`).join('');
   return `${head}<div class="setrow sec ${s.done ? 'done' : ''} cols-${fl.length}" style="--n:${fl.length}" data-i="${i}" data-j="${j}">${no}${ttl}${boxes}<button class="check" data-act="set-done" data-i="${i}" data-j="${j}" aria-pressed="${s.done ? 'true' : 'false'}" aria-label="${t('done')}">${icon('check')}</button></div>`;
 }
 
@@ -1712,7 +1745,7 @@ function sectionSheet(existing, onSaved) {
         err('');
         if (legacy) {
           const cols = colsFor(existing.id, true);
-          editor.innerHTML = cols.map((c) => `<label class="field"><span>${esc(c.l)}</span><input class="input" data-lab="${c.f}" value="${esc(labels[c.f] || '')}" placeholder="${esc(c.l)}" maxlength="16"/></label>`).join('');
+          editor.innerHTML = cols.map((c) => `<label class="field"><span>${esc(c.l)}</span><input class="input" data-lab="${esc(c.f)}" value="${esc(labels[c.f] || '')}" placeholder="${esc(c.l)}" maxlength="16"/></label>`).join('');
           return;
         }
         editor.innerHTML = rows.map((r, ri) => `<div class="row-card">
@@ -1746,7 +1779,7 @@ function sectionSheet(existing, onSaved) {
         if (x.dataset.rtitle != null) rows[+x.dataset.rtitle].title = x.value;
         else if (x.dataset.bl != null) { const [r, b] = x.dataset.bl.split(':'); rows[+r].boxes[+b].label = x.value; }
         else if (x.dataset.bu != null) { const [r, b] = x.dataset.bu.split(':'); rows[+r].boxes[+b].unit = x.value; }
-        else if (x.dataset.bfv != null) { const [r, b] = x.dataset.bfv.split(':'); rows[+r].boxes[+b].fixed = x.value.replace(/[^0-9.]/g, ''); }
+        else if (x.dataset.bfv != null) { const [r, b] = x.dataset.bfv.split(':'); rows[+r].boxes[+b].fixed = x.value.replace(/[,٫]/g, '.').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^0-9.]/g, ''); }
         else if (x.dataset.lab != null) labels[x.dataset.lab] = x.value.trim();
       });
       editor.addEventListener('click', (ev) => {
@@ -1824,7 +1857,9 @@ function sectionSheet(existing, onSaved) {
         }));
         if (!tplRows.some((r) => r.fields.length)) return err('section_need_box');
         const mine = userMethods();
-        const same = mine.find((x) => 'm:' + x.id === tplId) || mine.find((x) => normName(x.name) === normName(title));
+        // a changed title is a new template; the one it started from is never overwritten
+        const named = mine.filter((x) => normName(x.name) === normName(title));
+        const same = named.find((x) => 'm:' + x.id === tplId) || named[0];
         const id = same ? same.id : 'm_' + uid().slice(0, 8);
         const tpl = { id, name: title, rows: tplRows.map((r) => ({ title: r.title, fields: r.fields.map((f) => ({ ...f, k: f.k === 'w' || isCat(f.k) ? f.k : '' })) })) };
         S.profile.methods = same ? mine.map((x) => (x.id === id ? tpl : x)) : [...mine, tpl];
@@ -1845,7 +1880,9 @@ function sectionSheet(existing, onSaved) {
         const fd = new FormData(form);
         const title = String(fd.get('title')).trim();
         if (!title) return err('section_need_title');
-        const twin = existing ? null : S.exercises.find((x) => x.section && x.type === 'custom' && ((tplId && x.tpl === tplId) || (tplId && normName(x.name) === normName(title))));
+        // reuse the section made from this template only while the title is the same; a new title makes a new section
+        const named = existing || !tplId ? [] : S.exercises.filter((x) => x.section && x.type === 'custom' && normName(x.name) === normName(title));
+        const twin = named.find((x) => x.tpl === tplId) || named[0] || null;
         const base = existing || twin;
         const obj = { id: base ? base.id : 'c_' + uid(), name: title, muscle: 'section', equip: 'other', section: true, createdAt: base?.createdAt || Date.now() };
         if (tplId) obj.tpl = tplId;
@@ -1890,7 +1927,7 @@ function columnsSheet(exId, onDone) {
   openSheet(`<form class="sheet-body" data-colform>
       <div class="sheet-title"><h3>${esc(exName(exId))}</h3><button type="button" class="icon-btn" data-sheet-close aria-label="${t('close')}">${icon('x')}</button></div>
       <p class="muted small">${t('rename_heads')}</p>
-      ${cols.map((c) => `<label class="field"><span>${esc(c.l)}</span><input class="input" data-lab="${c.f}" value="${esc(cur[c.f] || '')}" placeholder="${esc(c.l)}" maxlength="16"/></label>`).join('')}
+      ${cols.map((c) => `<label class="field"><span>${esc(c.l)}</span><input class="input" data-lab="${esc(c.f)}" value="${esc(cur[c.f] || '')}" placeholder="${esc(c.l)}" maxlength="16"/></label>`).join('')}
       <div class="row-actions"><button type="button" class="btn btn-ghost" data-sheet-close>${t('cancel')}</button><button class="btn btn-primary">${t('save')}</button></div>
     </form>`, {
     onMount: (s, close) => s.querySelector('[data-colform]').addEventListener('submit', (ev) => {
@@ -2109,7 +2146,7 @@ function otherDaySheet() {
   if (!plan) return templatesSheet();
   openSheet(`<div class="sheet-body">
       <div class="sheet-title"><h3>${t('choose_day')}</h3><button class="icon-btn" data-sheet-close aria-label="${t('close')}">${icon('x')}</button></div>
-      <div class="day-pick">${plan.days.map((d) => `<button class="day-btn" data-act="start-day" data-plan="${plan.id}" data-day="${d.id}"><b>${esc(d.name)}</b><small>${d.weekday != null ? dayName(d.weekday, 'long') : t('any_day')} · ${t('n_exercises', { n: d.items.length })}</small></button>`).join('')}</div>
+      <div class="day-pick">${plan.days.map((d) => `<button class="day-btn" data-act="start-day" data-plan="${esc(plan.id)}" data-day="${esc(d.id)}"><b>${esc(d.name)}</b><small>${d.weekday != null ? dayName(d.weekday, 'long') : t('any_day')} · ${t('n_exercises', { n: d.items.length })}</small></button>`).join('')}</div>
     </div>`);
 }
 
@@ -2129,6 +2166,8 @@ function exportJSON() {
   download(`gymflow-backup-${dateKey()}.json`, JSON.stringify(data, null, 2));
   toast(t('exported'), 'success');
 }
+// a cell that starts like a formula is opened as text by spreadsheet apps; plain negative numbers stay numbers
+const csvCell = (c) => { const v = String(c); return `"${(/^[=+\-@\t\r]/.test(v) && !/^-\d+(\.\d+)?$/.test(v) ? "'" + v : v).replace(/"/g, '""')}"`; };
 function exportCSV() {
   const rows = [['date', 'workout', 'exercise', 'set', 'type', 'weight_kg', 'reps', 'seconds', 'minutes', 'distance', 'distance_unit', 'extra', 'duration_min']];
   sortedWorkouts().reverse().forEach((w) => w.exercises.forEach((e) => e.sets.forEach((s, j) => {
@@ -2145,9 +2184,64 @@ function exportCSV() {
       Math.round((w.duration || 0) / 60),
     ]);
   })));
-  const csv = '﻿' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const csv = '﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\n');
   download(`gymflow-workouts-${dateKey()}.csv`, csv, 'text/csv');
   toast(t('exported'), 'success');
+}
+// A backup file is untrusted: ids become document ids and HTML attributes, and the lists the pages walk must be lists
+const okId = (v) => typeof v === 'string' && /^[\w-]{1,100}$/.test(v) && !/^__.*__$/.test(v);
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const objs = (v) => (Array.isArray(v) ? v.filter(isObj) : []);
+const strOr = (v, d = '') => (typeof v === 'string' ? v : d);
+function cleanImport(col, x) {
+  if (!isObj(x) || !okId(x.id)) return null;
+  x = { ...x };
+  if (col === 'plans') {
+    x.name = strOr(x.name);
+    x.days = objs(x.days).map((d) => ({ ...d, id: okId(d.id) ? d.id : uid(), name: strOr(d.name), weekday: Number.isInteger(d.weekday) && d.weekday >= 0 && d.weekday <= 6 ? d.weekday : null, items: objs(d.items).filter((it) => okId(it.exId)) }));
+  } else if (col === 'workouts') {
+    x.start = Number(x.start);
+    if (!Number.isFinite(x.start)) return null;
+    if (typeof x.date !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(x.date)) x.date = dateKey(x.start);
+    x.exercises = objs(x.exercises).filter((e) => okId(e.exId)).map((e) => ({ ...e, sets: objs(e.sets) }));
+    x.prs = objs(x.prs);
+  } else if (col === 'exercises') {
+    const fields = (f) => objs(f).filter((b) => okId(b.k));
+    if (x.rows != null) x.rows = objs(x.rows).map((r) => ({ ...r, title: strOr(r.title), fields: fields(r.fields) }));
+    if (x.fields != null) x.fields = fields(x.fields);
+    if (x.rowTitles != null && !Array.isArray(x.rowTitles)) delete x.rowTitles;
+    if (x.labels != null && !isObj(x.labels)) delete x.labels;
+    if (!okId(x.muscle)) x.muscle = x.section ? 'section' : 'full';
+    if (x.cat != null && !okId(x.cat)) { delete x.cat; delete x.part; }
+    if (x.part != null && !okId(x.part)) delete x.part;
+  }
+  return x;
+}
+// settings and what you designed yourself come back too, merged with what is here; the account fields
+// (username, email, dates) belong to this account and are never taken from a file
+function importProfile(p) {
+  if (!isObj(p)) return;
+  const P = S.profile, byId = (cur, add) => [...cur.filter((x) => !add.some((y) => y.id === x.id)), ...add];
+  const box = (f) => ({ k: f.k === 'w' || isCat(f.k) ? f.k : '', label: strOr(f.label).slice(0, 16), ...(typeof f.unit === 'string' && f.unit ? { unit: f.unit.slice(0, 8) } : {}), ...(Number.isFinite(f.fixed) ? { fixed: f.fixed } : {}) });
+  const methods = objs(p.methods).filter((m) => okId(m.id)).map((m) => ({ id: m.id, name: strOr(m.name).slice(0, 40), rows: objs(m.rows || [{ title: '', fields: m.fields }]).slice(0, 10).map((r) => ({ title: strOr(r.title).slice(0, 30), fields: objs(r.fields).slice(0, 6).map(box) })) }));
+  const sections = objs(p.sections).filter((x) => okId(x.id) && typeof x.name === 'string').map((x) => ({ id: x.id, name: x.name.slice(0, 40), parts: objs(x.parts).filter((q) => okId(q.id)).map((q) => ({ id: q.id, name: strOr(q.name).slice(0, 40) })) }));
+  if (methods.length) P.methods = byId(userMethods(), methods);
+  if (sections.length) P.sections = byId(userSections(), sections);
+  if (isObj(p.labels)) {
+    const labels = { ...(P.labels || {}) };
+    Object.entries(p.labels).forEach(([id, o]) => { if (okId(id) && isObj(o)) labels[id] = Object.fromEntries(Object.entries(o).filter(([k, v]) => okId(k) && typeof v === 'string').map(([k, v]) => [k, v.slice(0, 16)])); });
+    P.labels = labels;
+  }
+  if (Number.isInteger(p.weeklyGoal) && p.weeklyGoal >= 1 && p.weeklyGoal <= 7) P.weeklyGoal = p.weeklyGoal;
+  if (Number.isFinite(p.rest) && p.rest > 0 && p.rest <= 600) P.rest = p.rest;
+  if (p.units === 'kg' || p.units === 'lb') P.units = p.units;
+  if ([0, 1, 6].includes(p.weekStart)) P.weekStart = p.weekStart;
+  if (typeof p.name === 'string' && p.name.trim()) P.name = p.name.trim().slice(0, 40);
+  if (p.lang === 'ar' || p.lang === 'en') P.lang = prefs.lang = p.lang;
+  if (['dark', 'light', 'auto'].includes(p.theme)) P.theme = prefs.theme = p.theme;
+  if (okId(p.style)) P.style = prefs.style = p.style;
+  savePrefs(); applyAppearance(); shellReset();
+  saveProfile();
 }
 async function importJSON(file) {
   try {
@@ -2156,13 +2250,14 @@ async function importJSON(file) {
     const ok = await confirmDialog({ title: t('import_q'), body: t('import_body', { w: (data.workouts || []).length, p: (data.plans || []).length }), ok: t('import_json'), cancel: t('cancel') });
     if (!ok) return;
     for (const col of ['plans', 'workouts', 'bodyweight', 'measurements', 'exercises']) {
-      const list = (data[col] || []).filter((x) => x && x.id);
+      const list = (Array.isArray(data[col]) ? data[col] : []).map((x) => cleanImport(col, x)).filter(Boolean);
       if (!list.length) continue;
       const map = new Map(S[col].map((x) => [x.id, x]));
       list.forEach((x) => map.set(x.id, x));
       S[col] = [...map.values()];
       await store.putMany(col, list);
     }
+    importProfile(data.profile);
     toast(t('imported'), 'success');
     render();
   } catch (e) {
@@ -2179,6 +2274,7 @@ const savePlan = (p) => persist('plans', p);
 const A = {};
 
 A['more'] = () => moreSheet();
+A['import-pick'] = (el) => el.nextElementSibling.click();
 A['templates'] = () => templatesSheet();
 A['start-empty'] = () => startWorkout({});
 A['start-other'] = () => otherDaySheet();
@@ -2363,7 +2459,7 @@ A['w-to-plan'] = (el) => {
   const plans = S.plans;
   openSheet(`<div class="sheet-body"><div class="sheet-title"><h3>${t('save_as_day')}</h3><button class="icon-btn" data-sheet-close aria-label="${t('close')}">${icon('x')}</button></div>
     <p class="muted small">${t('save_as_day_hint')}</p>
-    <div class="menu-list">${plans.map((p) => `<button data-p="${p.id}">${icon('plans')}${esc(p.name)}</button>`).join('')}<button data-p="new">${icon('plus')}${t('new_plan')}</button></div></div>`, {
+    <div class="menu-list">${plans.map((p) => `<button data-p="${esc(p.id)}">${icon('plans')}${esc(p.name)}</button>`).join('')}<button data-p="new">${icon('plus')}${t('new_plan')}</button></div></div>`, {
     onMount: (s, close) => s.addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-p]'); if (!b) return;
       let p = S.plans.find((x) => x.id === b.dataset.p);
@@ -2398,9 +2494,13 @@ A['wipe'] = async () => {
   const word = await promptDialog({ title: t('type_delete', { w: t('delete_word') }), ok: t('delete_all'), cancel: t('cancel') });
   if (word !== t('delete_word')) { if (word != null) toast(t('wipe_cancelled'), 'info'); return; }
   try {
-    await store.deleteAllData();
+    clearTimeout(profileTimer); profileTimer = null; // a profile save still waiting would bring the templates and sections back
+    // what stays: your username, your name, language, theme and style, the account's email and creation date (stars are kept too)
+    const keep = Object.fromEntries(['username', 'usernameKey', 'name', 'lang', 'theme', 'style', 'email', 'createdAt'].filter((k) => S.profile[k] != null).map((k) => [k, S.profile[k]]));
+    await store.deleteAllData(keep);
     Object.assign(S, { plans: [], workouts: [], bodyweight: [], measurements: [], exercises: [], active: null });
-    S.profile = { ...S.profile };
+    S.profile = { ...PROFILE_DEFAULTS, ...keep };
+    S.shared = S.shared.filter((d) => d.ownerUid !== S.user.uid);
     saveActive(true);
     toast(t('all_deleted'), 'success'); go('home');
   } catch (e) { saveErr(e); }
@@ -2450,8 +2550,14 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (el.matches('[data-f]') && S.active) {
-    const s = S.active.exercises[+el.dataset.i]?.sets[+el.dataset.j];
-    if (s) { s[el.dataset.f] = el.value; saveActive(); }
+    const ex = S.active.exercises[+el.dataset.i], s = ex?.sets[+el.dataset.j];
+    if (!s) return;
+    // no negative numbers and nothing absurd: kilos up to 5000, counts up to 10000, distances up to 100000
+    const type = exType(ex.exId), n = num(el.value);
+    const max = el.dataset.f === 'w' ? (type === 'cardio' ? 100000 : 5000) : isSection(type) ? 100000 : 10000;
+    if (el.value.includes('-') && n != null) el.value = String(Math.min(max, Math.abs(n)));
+    else if (n > max) el.value = String(max);
+    s[el.dataset.f] = el.value; saveActive();
   } else if (el.matches('[data-title]') && S.active) { S.active.title = el.value; saveActive(); }
   else if (el.matches('[data-wnote]') && S.active) { S.active.notes = el.value; saveActive(); }
   else if (el.matches('[data-note]') && S.active) { S.active.exercises[+el.dataset.note].note = el.value; saveActive(); }
@@ -2472,9 +2578,9 @@ document.addEventListener('change', (e) => {
     if (k === 'plan-active') { S.plans.forEach((x) => { if (x.active && x.id !== p.id) { x.active = false; savePlan(x); } }); p.active = el.checked; }
     if (k === 'day-name') p.days[d].name = el.value.trim() || p.days[d].name;
     if (k === 'day-wd') p.days[d].weekday = el.value === '' ? null : +el.value;
-    if (k === 'it-sets') p.days[d].items[i].sets = Math.max(1, Math.min(20, parseInt(el.value, 10) || 1));
+    if (k === 'it-sets') el.value = p.days[d].items[i].sets = Math.max(1, Math.min(20, Math.trunc(num(el.value) ?? 1)));
     if (k === 'it-reps') p.days[d].items[i].reps = el.value.trim();
-    if (k === 'it-rest') p.days[d].items[i].rest = num(el.value) || null;
+    if (k === 'it-rest') { p.days[d].items[i].rest = Math.max(0, Math.min(600, num(el.value) || 0)) || null; el.value = p.days[d].items[i].rest ?? ''; }
     savePlan(p);
     if (k === 'plan-name') document.querySelector('.top-title').textContent = p.name;
     if (k === 'plan-active') toast(p.active ? t('now_active') : t('saved'), 'success');
@@ -2517,7 +2623,7 @@ document.addEventListener('submit', async (e) => {
     if (!n || Math.abs(n) > 1000) { toast(t('enter_valid'), 'error'); return; }
     const btn = f.querySelector('.btn-primary'); btn.disabled = true;
     try {
-      await store.adminAddReward(f.dataset.uid, { stars: n, note: String(fd.get('note') || '').trim().slice(0, 80), byName: S.profile.username || S.profile.name || '' });
+      await store.adminAddReward(f.dataset.uid, { stars: n, note: String(fd.get('note') || '').trim().slice(0, 80), byName: String(S.profile.username || S.profile.name || '').slice(0, 40) });
       toast(t(n > 0 ? 'stars_given' : 'stars_taken', { n: Math.abs(n) }), 'success');
       await loadMember(f.dataset.uid);
       if (f.dataset.uid === S.user.uid) refreshRewards(true);
@@ -2569,7 +2675,7 @@ async function boot() {
         starsOn() ? store.myPerms().catch(() => ({})) : {},
       ]);
       Object.assign(S, data);
-      S.profile = { weeklyGoal: 4, rest: 90, units: 'kg', weekStart: 0, ...(data.profile || {}) };
+      S.profile = { ...PROFILE_DEFAULTS, ...(data.profile || {}) };
       if (!S.profile.name && user.displayName) S.profile.name = user.displayName;
       if (!S.profile.lang && prefs.lang) S.profile.lang = prefs.lang;
       if (!S.profile.theme && prefs.theme) S.profile.theme = prefs.theme;

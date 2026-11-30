@@ -21,7 +21,14 @@ function localBackend() {
   let listener = null;
 
   const read = () => {
-    try { return JSON.parse(localStorage.getItem(DB_KEY)) || null; } catch { return null; }
+    const raw = localStorage.getItem(DB_KEY);
+    try { return JSON.parse(raw) || null; } catch {
+      // unreadable data is copied aside before anything can write over it; if the copy fails (storage full) this throws,
+      // so the save fails instead of replacing the data with an empty one
+      const bak = `${DB_KEY}:corrupt:${raw.length}`;
+      if (localStorage.getItem(bak) !== raw) localStorage.setItem(bak, raw);
+      return null;
+    }
   };
   const write = (db) => localStorage.setItem(DB_KEY, JSON.stringify(db));
   const empty = () => ({ profile: {}, ...Object.fromEntries(COLLECTIONS.map((c) => [c, {}])) });
@@ -54,7 +61,9 @@ function localBackend() {
     async putMany(col, list) { const db = getDb(); db[col] = db[col] || {}; list.forEach((o) => (db[col][o.id] = clean(o))); write(db); },
     async remove(col, id) { const db = getDb(); if (db[col]) delete db[col][id]; write(db); },
     async setProfile(p) { const db = getDb(); db.profile = clean(p); write(db); },
-    async deleteAllData() { const keep = getDb().rewards; const db = empty(); if (keep) db.rewards = keep; write(db); },
+    async loadProfile() { return getDb().profile || {}; },
+    // keep: the profile fields the app hands in, stars, the username list and permissions; templates you shared go too
+    async deleteAllData(profile) { const old = getDb(); const db = { ...empty(), profile: clean(profile) }; ['rewards', 'usernames', 'staff'].forEach((k) => old[k] && (db[k] = old[k])); write(db); },
 
     // Stars (local mode keeps them in the same browser; only used for testing the screens)
     async loadRewards() { return Object.values(getDb().rewards || {}); },
@@ -145,7 +154,10 @@ async function cloudBackend() {
       }
     },
     remove: (col, id) => fb.deleteDoc(fb.doc(db, 'users', me(), col, id)),
-    setProfile: (p) => fb.setDoc(userDoc(), clean(p), { merge: true }),
+    async loadProfile() { const p = await fb.getDoc(userDoc()); return p.exists() ? p.data() : {}; },
+    // each top-level field is written whole (merge:true would deep-merge maps, so a deleted labels[exId] came back);
+    // fields this tab does not have (e.g. written elsewhere) are left alone
+    setProfile(p) { const d = clean(p); return fb.setDoc(userDoc(), d, { mergeFields: Object.keys(d).filter((k) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) }); },
 
     // Stars given by the owner. Members can read their own; only the owner can write (enforced by firestore.rules).
     async loadRewards() {
@@ -225,7 +237,10 @@ async function cloudBackend() {
     },
     sharedPut: (d) => fb.setDoc(fb.doc(db, 'shared', d.id), clean({ ...d, ownerUid: me() })),
     sharedDel: (id) => fb.deleteDoc(fb.doc(db, 'shared', id)),
-    async deleteAllData() {
+    async deleteAllData(profile) {
+      // the templates you shared with everybody go first (only ids that start with your uid can be deleted)
+      const mine = (await fb.getDocs(fb.collection(db, 'shared'))).docs.filter((d) => d.id.startsWith(me() + '_'));
+      for (const d of mine) await fb.deleteDoc(d.ref);
       for (const c of COLLECTIONS) {
         const snap = await fb.getDocs(fb.collection(db, 'users', me(), c));
         for (let i = 0; i < snap.docs.length; i += 400) {
@@ -234,7 +249,7 @@ async function cloudBackend() {
           await batch.commit();
         }
       }
-      await fb.setDoc(userDoc(), { name: '', createdAt: Date.now() });
+      await fb.setDoc(userDoc(), clean(profile)); // replaces the whole profile document; stars live in their own collection
     },
   };
 }

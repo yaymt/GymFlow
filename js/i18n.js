@@ -137,7 +137,7 @@ export const T = {
     nothing_logged: 'ما سجّلت أي مجموعة', nothing_logged_body: 'هل تبغى تلغي التمرين؟', keep_going: 'رجوع للتمرين',
     discard_q: 'إلغاء التمرين؟', discard_body: 'كل ما سجّلته في هذا التمرين سيُحذف.', cancel_edit_q: 'إلغاء التعديلات؟',
     nice_work: 'شغل ممتاز!', great_prs: 'أرقام قياسية جديدة: {n}',
-    duration: 'المدة', total_lifted: 'مجموع ما رفعته', save_workout: 'حفظ التمرين',
+    duration: 'المدة', total_lifted: 'مجموع ما رفعته', save_workout: 'حفظ التمرين', skipped_sets: 'ما انحفظت {n} مجموعة فيها وزن بدون تكرار',
     workout_saved: 'تم حفظ التمرين', workout_updated: 'تم تحديث التمرين',
     rest: 'راحة', skip: 'تخطي', rest_done: 'انتهت الراحة، المجموعة التالية!',
 
@@ -195,7 +195,7 @@ export const T = {
     counts: '{w} تمرين · {p} جداول', exported: 'تم التصدير',
     import_q: 'استيراد النسخة؟', import_body: 'تحتوي {w} تمرين و{p} جداول. ستُدمج مع بياناتك الحالية.',
     imported: 'تم الاستيراد', import_err: 'الملف غير صالح. اختر نسخة احتياطية من جِم فلو.',
-    delete_all: 'حذف كل البيانات', delete_all_q: 'حذف كل بياناتك؟', delete_all_body: 'ستُحذف الجداول والتمارين والقياسات نهائيًا.',
+    delete_all: 'حذف كل البيانات', delete_all_q: 'حذف كل بياناتك؟', delete_all_body: 'ستُحذف الجداول والتمارين والقياسات والقوالب والأقسام والإعدادات نهائيًا، وتُحذف القوالب التي شاركتها. يبقى اسمك واسم المستخدم واللغة والمظهر والنجوم.',
     type_delete: 'اكتب "{w}" للتأكيد', delete_word: 'حذف', wipe_cancelled: 'لم يُحذف شيء.', all_deleted: 'تم حذف كل البيانات',
 
     // common
@@ -337,7 +337,7 @@ export const T = {
     nothing_logged: 'No sets logged', nothing_logged_body: 'Do you want to discard this workout?', keep_going: 'Back to workout',
     discard_q: 'Discard workout?', discard_body: 'Everything logged in this workout will be deleted.', cancel_edit_q: 'Discard your changes?',
     nice_work: 'Nice work!', great_prs: 'New personal records: {n}',
-    duration: 'Duration', total_lifted: 'Total lifted', save_workout: 'Save workout',
+    duration: 'Duration', total_lifted: 'Total lifted', save_workout: 'Save workout', skipped_sets: '{n} set(s) with weight but no reps were not saved',
     workout_saved: 'Workout saved', workout_updated: 'Workout updated',
     rest: 'Rest', skip: 'Skip', rest_done: 'Rest over. Next set!',
 
@@ -389,7 +389,7 @@ export const T = {
     counts: '{w} workouts · {p} plans', exported: 'Exported',
     import_q: 'Import this backup?', import_body: 'It has {w} workouts and {p} plans. They will be merged with your current data.',
     imported: 'Imported', import_err: 'That file is not valid. Choose a GymFlow backup.',
-    delete_all: 'Delete all data', delete_all_q: 'Delete all your data?', delete_all_body: 'Plans, workouts and measurements will be permanently deleted.',
+    delete_all: 'Delete all data', delete_all_q: 'Delete all your data?', delete_all_body: 'Plans, workouts, measurements, templates, sections and settings will be permanently deleted, along with the templates you shared. Your name, username, language, theme and stars are kept.',
     type_delete: 'Type "{w}" to confirm', delete_word: 'delete', wipe_cancelled: 'Nothing was deleted.', all_deleted: 'All data deleted',
 
     cancel: 'Cancel', save: 'Save', saved: 'Saved', create: 'Create',

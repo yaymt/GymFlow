@@ -69,11 +69,18 @@ export function toast(msg, kind = 'info', ms = 2600) {
 
 /* ---------- Sheets (bottom sheet on mobile, dialog on desktop) ---------- */
 let sheetStack = [];
+let sheetSeq = 0;
+// everything under the top sheet is out of reach of the keyboard and screen readers
+function setBackground() {
+  const app = document.getElementById('app');
+  if (app) app.inert = sheetStack.length > 0;
+  sheetStack.forEach((c, i) => (c.wrap.inert = i < sheetStack.length - 1));
+}
 export function openSheet(html, { onMount, onClose, wide = false } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'sheet-wrap';
   wrap.innerHTML = `<div class="sheet-backdrop" data-sheet-close></div>
-    <div class="sheet ${wide ? 'sheet-wide' : ''}" role="dialog" aria-modal="true"><div class="sheet-handle"></div>${html}</div>`;
+    <div class="sheet ${wide ? 'sheet-wide' : ''}" role="dialog" aria-modal="true" tabindex="-1"><div class="sheet-handle"></div>${html}</div>`;
   document.body.appendChild(wrap);
   document.body.classList.add('no-scroll');
   const prevFocus = document.activeElement;
@@ -81,19 +88,24 @@ export function openSheet(html, { onMount, onClose, wide = false } = {}) {
     if (!wrap.isConnected) return;
     wrap.classList.remove('open');
     sheetStack = sheetStack.filter((s) => s !== close);
+    setBackground();
     if (!sheetStack.length) document.body.classList.remove('no-scroll');
     setTimeout(() => wrap.remove(), 220);
     onClose && onClose();
     prevFocus && prevFocus.focus && prevFocus.focus({ preventScroll: true });
   };
   wrap.addEventListener('click', (e) => { if (e.target.closest('[data-sheet-close]')) close(); });
+  close.wrap = wrap;
   sheetStack.push(close);
+  setBackground();
   requestAnimationFrame(() => {
     wrap.classList.add('open');
     const f = wrap.querySelector('[autofocus]');
-    if (f) f.focus();
+    (f || wrap.querySelector('.sheet')).focus({ preventScroll: true });
   });
   const sheet = wrap.querySelector('.sheet');
+  const title = sheet.querySelector('h3');
+  if (title) { title.id = title.id || `sheet-title-${++sheetSeq}`; sheet.setAttribute('aria-labelledby', title.id); }
   onMount && onMount(sheet, close);
   return close;
 }

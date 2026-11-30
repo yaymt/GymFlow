@@ -40,13 +40,19 @@ service cloud.firestore {
         allow read: if isOwner(uid) || perm('view') || perm('stars');
         allow create, update: if perm('stars')
           && (uid != request.auth.uid || isSuper())
+          && (request.method == 'create' || resource.data.by == request.auth.uid || isSuper())
           && request.resource.data.id == docId
           && request.resource.data.keys().hasOnly(['id', 'stars', 'note', 'at', 'by', 'byName'])
           && request.resource.data.by == request.auth.uid
           && request.resource.data.stars is int
           && request.resource.data.stars >= -1000
-          && request.resource.data.stars <= 1000;
-        allow delete: if perm('stars') && (uid != request.auth.uid || isSuper());
+          && request.resource.data.stars <= 1000
+          && request.resource.data.get('note', '') is string && request.resource.data.get('note', '').size() <= 80
+          && request.resource.data.get('byName', '') is string && request.resource.data.get('byName', '').size() <= 40
+          && request.resource.data.at is int;
+        // only the person who gave them (or the owner) can remove stars
+        allow delete: if perm('stars') && (uid != request.auth.uid || isSuper())
+          && (resource.data.get('by', '') == request.auth.uid || isSuper());
       }
 
       // plans, workouts, bodyweight, measurements, exercises
@@ -95,7 +101,13 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['id', 'kind', 'name', 'rows', 'ownerUid', 'ownerName', 'at'])
         && request.resource.data.kind in ['tpl', 'sec']
         && request.resource.data.name is string && request.resource.data.name.size() <= 40
-        && request.resource.data.rows is list && request.resource.data.rows.size() <= 10;
+        && request.resource.data.rows is list && request.resource.data.rows.size() <= 10
+        // the name shown under a shared template: empty, or a username this person really holds
+        && (request.resource.data.get('ownerName', '') == ''
+          || (request.resource.data.ownerName is string
+            && request.resource.data.ownerName.size() <= 20
+            && exists(/databases/$(database)/documents/usernames/$(request.resource.data.ownerName.lower()))
+            && get(/databases/$(database)/documents/usernames/$(request.resource.data.ownerName.lower())).data.uid == request.auth.uid));
       allow delete: if request.auth != null && (id.matches(request.auth.uid + '_.+') || isSuper());
     }
 

@@ -1,6 +1,6 @@
 // Service worker: makes the app load offline (e.g. weak signal inside the gym).
 // Bump VERSION whenever you upload changed files so users get the update.
-const VERSION = 'gymflow-v1.16.1';
+const VERSION = 'gymflow-v1.17.0';
 // Exercise demo images (from the CDN) are kept in their own cache so they survive app updates and work offline once viewed.
 const MEDIA_CACHE = 'gymflow-media';
 const SHELL = [
@@ -25,7 +25,7 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -54,8 +54,8 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
   // Network first (so new uploads show up). On a weak signal (inside the gym) the saved copy is used after 3 s,
   // and when offline right away; the network answer still refreshes the saved copy when it arrives.
-  const fromCache = () => caches.match(req, { ignoreSearch: true }).then((r) => r || caches.match('./index.html'));
-  const net = fetch(req).then((res) => {
+  const fromCache = () => caches.match(req, { ignoreSearch: true }).then((r) => r || (req.mode === 'navigate' ? caches.match('./index.html') : null));
+  const net = fetch(req, { cache: 'no-cache' }).then((res) => {
     if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
     return res;
   });
