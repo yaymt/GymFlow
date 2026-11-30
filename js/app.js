@@ -7,7 +7,7 @@ import { ADMIN_UIDS } from './roles.js';
 import { esc, icon, toast, openSheet, closeAllSheets, confirmDialog, promptDialog, beep, unlockAudio, download } from './ui.js';
 import { barbell } from './charts.js';
 
-const VERSION = '1.17.0';
+const VERSION = '1.18.0';
 
 /* =========================================================
    State
@@ -252,6 +252,9 @@ const persist = (col, obj) => { store.put(col, obj).catch(saveErr); };
 const unpersist = (col, id) => { store.remove(col, id).catch(saveErr); };
 let profileTimer;
 const PROFILE_DEFAULTS = { weeklyGoal: 4, rest: 90, units: 'kg', weekStart: 0 };
+// cancelled plan days: { 'YYYY-MM-DD': reason }, kept in the profile so every device sees them
+const skipOf = (k) => (isObj(S.profile.skips) && typeof S.profile.skips[k] === 'string' ? S.profile.skips[k] : '');
+const setSkip = (k, reason) => { const m = { ...(isObj(S.profile.skips) ? S.profile.skips : {}) }; if (reason) m[k] = reason; else delete m[k]; S.profile.skips = m; saveProfile(); };
 const saveProfile = () => { clearTimeout(profileTimer); profileTimer = setTimeout(() => { profileTimer = null; store.setProfile(S.profile).catch(saveErr); }, 300); syncShared(); };
 // another tab may have saved a newer profile; take it when this tab comes back, so this tab's next save cannot overwrite it
 async function refreshProfile() {
@@ -699,11 +702,12 @@ VIEWS.home = () => {
     }
     if (todayDay) {
       todayHtml = card(`<div class="card-head"><h3>${t('today')}: ${esc(todayDay.name)}</h3><a class="muted small" href="#/plan/${esc(plan.id)}">${esc(plan.name)}</a></div>
-        ${trainedToday ? `<p class="ok-line">${icon('check')} ${t('done_today')}</p>` : ''}
+        ${trainedToday ? `<p class="ok-line">${icon('check')} ${t('done_today')}</p>` : skipOf(dateKey(now)) ? `<p class="skip-line">${icon('x')} ${t('skipped_today', { r: esc(skipOf(dateKey(now))) })}</p>` : ''}
         <ol class="today-list">${todayDay.items.map((it) => `<li><span>${esc(exName(it.exId))}</span><small>${ltr(targetText(it))}</small></li>`).join('') || `<li class="muted">${t('day_empty')}</li>`}</ol>
         <div class="row-actions start">
           <button class="btn btn-primary" data-act="start-day" data-plan="${esc(plan.id)}" data-day="${esc(todayDay.id)}">${icon('play')}${t('start_workout')}</button>
           <button class="btn btn-ghost" data-act="start-other">${t('other_day')}</button>
+          ${trainedToday ? '' : skipOf(dateKey(now)) ? `<button class="btn btn-ghost" data-act="skip-undo">${t('skip_undo')}</button>` : `<button class="btn btn-ghost" data-act="skip-today">${t('skip_today')}</button>`}
         </div>`, 'today');
     } else {
       todayHtml = card(`<div class="card-head"><h3>${t('rest_day')}</h3><a class="muted small" href="#/plan/${esc(plan.id)}">${esc(plan.name)}</a></div>
@@ -1125,13 +1129,16 @@ VIEWS.history = () => {
     const ws = byDate[k] || [];
     cells += ws.length
       ? `<button class="cal-cell has ${k === todayK ? 'today' : ''}" data-act="cal-day" data-date="${k}" aria-label="${fmtDate(keyToDate(k))} · ${ws.length} ${t('workouts')}" style="--c:var(--plate-${['red', 'blue', 'yellow', 'green'][d % 4]})"><span>${d}</span>${ws.length > 1 ? `<small>${ws.length}</small>` : ''}</button>`
-      : `<span class="cal-cell ${k === todayK ? 'today' : ''}"><span>${d}</span></span>`;
+      : skipOf(k)
+        ? `<span class="cal-cell skip ${k === todayK ? 'today' : ''}" role="img" aria-label="${fmtDate(keyToDate(k))} · ${t('skipped_day')}: ${esc(skipOf(k))}" title="${esc(skipOf(k))}"><span>${d}</span></span>`
+        : `<span class="cal-cell ${k === todayK ? 'today' : ''}"><span>${d}</span></span>`;
   }
   const head = Array.from({ length: 7 }, (_, i) => `<span class="cal-h">${dayName((weekStartDay() + i) % 7, 'narrow')}</span>`).join('');
   const monthW = sortedWorkouts().filter((w) => w.date && w.date.startsWith(`${y}-${pad2(mo + 1)}`));
   const vol = monthW.reduce((a, w) => a + workoutTotal(w), 0);
   const time = monthW.reduce((a, w) => a + (w.duration || 0), 0);
   const prev = lang() === 'ar' ? 'right' : 'left', next = lang() === 'ar' ? 'left' : 'right';
+  const monthSkips = Object.keys(isObj(S.profile.skips) ? S.profile.skips : {}).filter((k) => k.startsWith(`${y}-${pad2(mo + 1)}`) && skipOf(k)).sort().reverse();
 
   return {
     title: t('nav_history'),
@@ -1149,6 +1156,8 @@ VIEWS.history = () => {
           <div class="stat"><b>${fmtTotal(vol)}</b><span>${t('total_lifted')}</span></div>
         </div>
       </section>
+      ${monthSkips.length ? card(`<div class="card-head"><h3>${t('skipped_days')}</h3><span class="muted small">${monthSkips.length}</span></div>
+        <ul class="skip-list">${monthSkips.map((k) => `<li><b>${fmtDate(keyToDate(k))}</b><span dir="auto">${esc(skipOf(k))}</span><button class="icon-btn" data-act="skip-del" data-date="${k}" aria-label="${t('delete')}">${icon('trash')}</button></li>`).join('')}</ul>`) : ''}
       ${monthW.length ? `<div class="wlist">${monthW.map(workoutRow).join('')}</div>` : empty('calendar', t('no_workouts_month'), t('no_workouts_month_body'), `<button class="btn btn-primary" data-act="go-train">${t('start_workout')}</button>`)}
       ${S.workouts.length ? `<p class="muted small center">${t('total_workouts', { n: S.workouts.length })}</p>` : ''}
     </div>`,
@@ -2232,6 +2241,10 @@ function importProfile(p) {
     Object.entries(p.labels).forEach(([id, o]) => { if (okId(id) && isObj(o)) labels[id] = Object.fromEntries(Object.entries(o).filter(([k, v]) => okId(k) && typeof v === 'string').map(([k, v]) => [k, v.slice(0, 16)])); });
     P.labels = labels;
   }
+  if (isObj(p.skips)) {
+    const add = Object.entries(p.skips).filter(([k, v]) => /^\d{4}-\d\d-\d\d$/.test(k) && typeof v === 'string' && v.trim()).map(([k, v]) => [k, v.trim().slice(0, 80)]);
+    if (add.length) P.skips = { ...(isObj(P.skips) ? P.skips : {}), ...Object.fromEntries(add) };
+  }
   if (Number.isInteger(p.weeklyGoal) && p.weeklyGoal >= 1 && p.weeklyGoal <= 7) P.weeklyGoal = p.weeklyGoal;
   if (Number.isFinite(p.rest) && p.rest > 0 && p.rest <= 600) P.rest = p.rest;
   if (p.units === 'kg' || p.units === 'lb') P.units = p.units;
@@ -2278,6 +2291,31 @@ A['import-pick'] = (el) => el.nextElementSibling.click();
 A['templates'] = () => templatesSheet();
 A['start-empty'] = () => startWorkout({});
 A['start-other'] = () => otherDaySheet();
+A['skip-today'] = () => {
+  const k = dateKey();
+  openSheet(`<form class="sheet-body" data-skipform>
+      <div class="sheet-title"><h3>${t('skip_q')}</h3><button type="button" class="icon-btn" data-sheet-close aria-label="${t('close')}">${icon('x')}</button></div>
+      <div class="chips-wrap">${t('skip_reasons').split('|').map((r) => `<button type="button" class="chip" data-reason="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+      <label class="field"><span>${t('skip_reason')}</span><input class="input" name="r" maxlength="80" autocomplete="off" dir="auto" required/></label>
+      <div class="row-actions"><button type="button" class="btn btn-ghost" data-sheet-close>${t('cancel')}</button><button class="btn btn-primary">${t('save')}</button></div>
+    </form>`, {
+    onMount: (sh, close) => {
+      const input = sh.querySelector('[name="r"]');
+      sh.querySelectorAll('[data-reason]').forEach((b) => b.addEventListener('click', () => { input.value = b.dataset.reason; input.focus(); }));
+      sh.querySelector('[data-skipform]').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const r = input.value.trim().slice(0, 80);
+        if (!r) return;
+        setSkip(k, r); close(); toast(t('skip_saved'), 'success'); render();
+      });
+    },
+  });
+};
+A['skip-undo'] = () => { setSkip(dateKey(), ''); render(); };
+A['skip-del'] = async (el) => {
+  if (!(await confirmDialog({ title: t('skip_del_q'), body: '', ok: t('delete'), cancel: t('cancel'), danger: true }))) return;
+  setSkip(el.dataset.date, ''); render();
+};
 A['start-day'] = (el) => startWorkout({ planId: el.dataset.plan, dayId: el.dataset.day });
 A['repeat'] = (el) => startWorkout({ fromWorkout: el.dataset.id });
 A['go-train'] = () => go('log');

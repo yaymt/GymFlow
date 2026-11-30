@@ -294,6 +294,11 @@ form.inline-form { grid-template-columns: 1fr 1fr auto; }
 .today-list li:last-child { border-bottom: 0; }
 .today-list li span::before { content: counter(ex); display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--surface-2); font-size: .74rem; margin-inline-end: 10px; color: var(--muted); }
 .today-list small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.skip-line { display: flex; align-items: center; gap: 6px; color: var(--danger); font-weight: 500; font-size: .9rem; overflow-wrap: anywhere; }
+.skip-list { margin: 0; padding: 0; list-style: none; display: grid; }
+.skip-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.skip-list li:last-child { border-bottom: 0; }
+.skip-list span { color: var(--muted); overflow-wrap: anywhere; }
 .ok-line { display: flex; align-items: center; gap: 6px; color: var(--success); font-weight: 500; font-size: .9rem; }
 
 .stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
@@ -446,6 +451,7 @@ span.setno { display: grid; place-items: center; color: var(--muted); }
 .cal-cell.today { box-shadow: inset 0 0 0 1.5px var(--muted); }
 .cal-cell.has { background: var(--c); color: #000; font-weight: 600; }
 .cal-cell.has:hover { filter: brightness(1.1); }
+.cal-cell.skip { box-shadow: inset 0 0 0 1.5px var(--danger); color: var(--danger); text-decoration: line-through; }
 .cal-cell small { position: absolute; top: 2px; inset-inline-end: 4px; font-size: .62rem; }
 
 .wd-head { gap: 12px; }
