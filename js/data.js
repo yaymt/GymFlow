@@ -200,5 +200,16 @@ export const TEMPLATES = [
       d('Back, Chest & Shoulders + Triceps', 'ظهر وصدر وأكتاف + ترايسبس', 4, [['lat_pulldown', 3, '10'], ['seated_row', 3, '10'], ['chest_press', 3, '10'], ['reverse_fly', 3, '15'], ['pushdown', 3, '12']]),
     ],
   },
+  {
+    id: 'Y',
+    name: { en: 'Y', ar: 'Y' },
+    desc: { en: '4 days: upper and lower, twice each', ar: '٤ أيام: علوي وسفلي، مرتين لكل واحد' },
+    days: [
+      d('Upper A', 'علوي أ', 6, [['chest_press', 3, '8-12'], ['lat_pulldown', 3, '8-12'], ['shoulder_press_machine', 3, '8-12'], ['seated_row', 3, '8-12'], ['incline_curl', 3, '10-12'], ['pushdown', 3, '10-12']]),
+      d('Lower A', 'سفلي أ', 0, [['leg_press', 3, '8-12'], ['leg_curl', 3, '10-12'], ['leg_ext', 3, '10-15'], ['adductor', 3, '10-15'], ['calf_raise', 4, '10-15'], ['cable_crunch', 3, '10-15']]),
+      d('Upper B', 'علوي ب', 3, [['incline_db', 3, '8-12'], ['machine_row', 3, '8-12'], ['lat_pulldown', 2, '10-12'], ['pec_deck', 2, '10-15'], ['lateral_raise', 3, '12-15'], ['reverse_fly', 2, '12-15'], ['hammer_curl', 3, '10-12'], ['oh_ext', 3, '10-12']]),
+      d('Lower B', 'سفلي ب', 4, [['rdl', 3, '8-10'], ['leg_press', 4, '10-12'], ['leg_curl', 3, '10-12'], ['calf_raise', 4, '10-15'], ['hanging_raise', 3, '10-15']]),
+    ],
+  },
 ];
 

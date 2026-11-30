@@ -7,7 +7,7 @@ import { ADMIN_UIDS } from './roles.js';
 import { esc, icon, toast, openSheet, closeAllSheets, confirmDialog, promptDialog, beep, unlockAudio, download } from './ui.js';
 import { barbell } from './charts.js';
 
-const VERSION = '1.18.0';
+const VERSION = '1.19.0';
 
 /* =========================================================
    State
